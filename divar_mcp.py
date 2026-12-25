@@ -1,76 +1,51 @@
 
+import asyncio
 import json
-import urllib.request
+from mcp import ClientSession
+from mcp.client.streamable_http import streamablehttp_client
 
 ENDPOINT = "https://divar-mcp.mmdju2.workers.dev/mcp"
 
 
-def rpc(method, params=None, rid=1):
-    body = json.dumps({
-        "jsonrpc": "2.0",
-        "id": rid,
-        "method": method,
-        "params": params or {}
-    }).encode("utf-8")
+async def call_tool(name, arguments):
+    async with streamablehttp_client(ENDPOINT) as (read, write, _):
+        async with ClientSession(read, write) as session:
+            await session.initialize()
+            result = await session.call_tool(name, arguments)
 
-    req = urllib.request.Request(
-        ENDPOINT,
-        data=body,
-        headers={
-            "Content-Type": "application/json",
-            "Accept": "application/json, text/event-stream",
-            "User-Agent": "divar-radar/1.0"
-        },
-        method="POST"
-    )
+            if result.isError:
+                raise RuntimeError("خطا در جست‌وجوی دیوار")
 
-    with urllib.request.urlopen(req, timeout=30) as response:
-        raw = response.read().decode("utf-8")
+            if result.structuredContent:
+                return result.structuredContent
 
-    data_lines = [
-        line[5:].strip()
-        for line in raw.splitlines()
-        if line.startswith("data:")
-    ]
+            output = []
+            for item in result.content:
+                if hasattr(item, "text"):
+                    try:
+                        output.append(json.loads(item.text))
+                    except ValueError:
+                        output.append(item.text)
 
-    return json.loads(data_lines[-1] if data_lines else raw)
+            return output
 
 
-def search_phones(model, city=None, limit=30):
-    rpc("initialize", {
-        "protocolVersion": "2024-11-05",
-        "capabilities": {},
-        "clientInfo": {
-            "name": "divar-radar",
-            "version": "1.0"
-        }
-    }, 1)
-
-    rpc("notifications/initialized", {}, 2)
-
-    args = {
+def search_phones(model, city="tehran", limit=20):
+    return asyncio.run(call_tool("search_ads", {
         "query": model,
         "category": "mobile-phones",
+        "city": city,
+        "condition": "used",
         "sort": "cheapest",
         "limit": min(limit, 30),
-        "pages": 3
-    }
+        "pages": 2
+    }))
 
-    if city and city.strip():
-        args["city"] = city.strip()
 
-    result = rpc("tools/call", {
-        "name": "search_ads",
-        "arguments": args
-    }, 3)
-
-    if "error" in result:
-        raise RuntimeError(result["error"])
-
-    content = result.get("result", {}).get("content", [])
-
-    for item in content:
-        if item.get("type") == "text":
-            return json.loads(item["text"])
-
-    return result
+def check_market_price(model, city="tehran"):
+    return asyncio.run(call_tool("market_price", {
+        "category": "mobile-phones",
+        "query": model,
+        "city": city,
+        "max_sample": 48
+    }))
