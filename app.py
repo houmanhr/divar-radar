@@ -3,6 +3,7 @@ from pathlib import Path
 from datetime import datetime
 import pandas as pd
 import streamlit as st
+from divar_mcp import search_phones, check_market_price
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -171,3 +172,47 @@ with tab4:
 
 st.divider()
 st.caption("Divar Radar MVP • داده‌های نمونه صرفاً برای نمایش رابط کاربری هستند.")
+
+st.divider()
+st.header("🎯 Mobile Hunter | شکارچی گوشی")
+
+model = st.text_input("مدل گوشی", "iPhone 13 128GB")
+city = st.text_input("شهر", "tehran")
+limit = st.slider("تعداد آگهی", 5, 30, 20)
+
+if st.button("🔍 شکار گوشی‌های ارزان"):
+    try:
+        with st.spinner("در حال جست‌وجو در دیوار..."):
+            data = search_phones(model, city, limit)
+
+        if isinstance(data, list) and len(data) == 1 and isinstance(data[0], dict):
+            data = data[0]
+
+        if isinstance(data, dict) and "items" in data:
+            items = data["items"]
+        elif isinstance(data, list):
+            items = data
+        else:
+            items = []
+
+        if items:
+            st.success(f"{len(items)} آگهی پیدا شد")
+            st.dataframe(
+                pd.json_normalize(items),
+                use_container_width=True,
+                hide_index=True
+            )
+        else:
+            st.info("نتیجه‌ای پیدا نشد.")
+            st.json(data)
+
+    except Exception as e:
+        st.error(f"خطا در اتصال: {e}")
+
+if st.button("📊 بررسی قیمت بازار"):
+    try:
+        with st.spinner("در حال تحلیل قیمت‌ها..."):
+            market = check_market_price(model, city)
+        st.json(market)
+    except Exception as e:
+        st.error(f"خطا در تحلیل قیمت: {e}")
